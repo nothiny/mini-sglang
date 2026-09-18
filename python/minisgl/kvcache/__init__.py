@@ -29,6 +29,16 @@ from .eviction import (
     LRUPolicy,
     create_eviction_policy,
 )
+from .hi_radix_cache import HiRadixCacheHandle, HiRadixPrefixCache, HiRadixTree
+from .mha_pool import HostMHAKVCache, MHAKVCache
+from .tiered_pool import (
+    CacheTier,
+    CacheTransferManager,
+    StorageMHAKVCache,
+    TransferDirection,
+    TransferState,
+    TransferTicket,
+)
 
 
 class CacheManagerCreator(Protocol):
@@ -154,4 +164,15 @@ __all__ = [
     "SUPPORTED_CACHE_MANAGER",
     "SUPPORTED_EVICTION_POLICIES",
     "create_eviction_policy",
+    "MHAKVCache",
+    "HostMHAKVCache",
+    "HiRadixCacheHandle",
+    "HiRadixPrefixCache",
+    "HiRadixTree",
+    "StorageMHAKVCache",
+    "CacheTier",
+    "CacheTransferManager",
+    "TransferDirection",
+    "TransferState",
+    "TransferTicket",
 ]

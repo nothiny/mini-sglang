@@ -114,6 +114,8 @@ class RadixCacheHandle(BaseCacheHandle):
         while not node.is_root():
             value_list.append(node.value)
             node = node.parent
+        if not value_list:
+            return node.value
         value_list.reverse()
         return torch.cat(value_list)
 
@@ -147,6 +149,7 @@ class RadixPrefixCache(BasePrefixCache):
         self.ghost_capacity = ghost_capacity
         self._ghost_cache: OrderedDict[int, _GhostEntry] = OrderedDict()
         self.root_node = RadixTreeNode(self.key_fn)
+        self.root_node.set_key_value(torch.empty(0, dtype=torch.int32), self.empty_tensor)
         self.root_node.ref_count = 1  # root is always protected
 
     def lock_handle(self, handle: BaseCacheHandle, unlock: bool = False) -> None:
@@ -246,7 +249,11 @@ class RadixPrefixCache(BasePrefixCache):
         return torch.cat(evicted_indices)
 
     def reset(self) -> None:
-        raise NotImplementedError("RadixManager.reset is not implemented")
+        self.evictable_size = 0
+        self.protected_size = 0
+        self.root_node = RadixTreeNode(self.key_fn)
+        self.root_node.set_key_value(torch.empty(0, dtype=torch.int32), self.empty_tensor)
+        self.root_node.ref_count = 1
 
     @property
     def size_info(self) -> SizeInfo:
@@ -262,6 +269,7 @@ class RadixPrefixCache(BasePrefixCache):
         evictable_size = 0
         protected_size = 0
         seen_ids = set()
+        owned_indices: List[int] = []
         nodes = [self.root_node]
         while nodes:
             node = nodes.pop()
@@ -289,6 +297,7 @@ class RadixPrefixCache(BasePrefixCache):
                     evictable_size += child.length
                 else:
                     protected_size += child.length
+                owned_indices.extend(child.value.detach().cpu().tolist())
                 nodes.append(child)
 
         if evictable_size != self.evictable_size:
@@ -299,6 +308,8 @@ class RadixPrefixCache(BasePrefixCache):
             raise RuntimeError(
                 f"Radix protected size mismatch: {protected_size} != {self.protected_size}"
             )
+        if len(owned_indices) != len(set(owned_indices)):
+            raise RuntimeError("Radix cache contains duplicate physical indices")
 
     def _collect_leaf_nodes_for_evict(self) -> List[RadixTreeNode]:
         nodes: List[RadixTreeNode] = [self.root_node]
