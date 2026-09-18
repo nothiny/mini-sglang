@@ -205,7 +205,9 @@ are not silently wrong.
 - `kvcache/__init__.py`: route pool creation on `config.is_mla`.
 - `models/weight.py`: the DeepSeek merges. `kv_a_proj_with_mqa` is a single
   checkpoint tensor; `kv_b_proj` must be split into `W_UK` and `W_UV` during
-  loading; `q_a_proj`/`q_b_proj` chain when `q_lora_rank` is set.
+  loading; `q_a_proj`/`q_b_proj` chain when `q_lora_rank` is set. When the query
+  path is not TP-sharded (`q_a_proj`, or any `q_proj` at TP=1), it merges with
+  `kv_a_proj_with_mqa` into a single `qkv_a_proj` GEMM.
 
 The radix cache and page table are token-index based and layout-agnostic, so they
 should work unchanged once the pool is registered.

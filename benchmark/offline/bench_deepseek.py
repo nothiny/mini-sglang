@@ -59,7 +59,6 @@ def parse_args():
 def main():
     args = parse_args()
     torch.manual_seed(args.seed)
-    environment = collect_environment(args.model)
     kwargs = {
         "attention_backend": args.attention_backend,
         "max_seq_len_override": args.max_seq_len,
@@ -75,6 +74,9 @@ def main():
     llm = TimedLLM(args.model, **kwargs)
     torch.cuda.synchronize()
     load_seconds = time.perf_counter() - started
+    # Collect after engine init: querying CUDA device properties would initialize
+    # the CUDA context, which the engine asserts it owns.
+    environment = collect_environment(args.model)
     rows = []
     report = {
         "environment": environment,

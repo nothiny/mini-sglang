@@ -94,6 +94,8 @@ def main() -> None:
         with torch.no_grad():
             for name in names:
                 getattr(hf_attn, name).weight.copy_(tensors[name])
+            ours.load_qkv_a_weight(tensors["q_proj"], tensors["kv_a_proj_with_mqa"])
+            for name in ("kv_a_layernorm", "kv_b_proj", "o_proj"):
                 getattr(ours, name).weight.copy_(tensors[name])
             expected, _ = hf_attn(
                 batch, attention_mask=mask, position_embeddings=position_embeddings

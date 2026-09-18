@@ -30,6 +30,14 @@ _SLOT_NAMES = {
     ".gate_proj": "gate",
     ".up_proj": "up",
 }
+# MLA fuses the query path with the replicated latent projection into one GEMM
+# (``qkv_a_proj = [q | c_KV | k_pe]``). ``q_proj`` is column-parallel so it only
+# merges at TP=1; ``q_a_proj`` is replicated and merges at any TP size.
+_MLA_FUSE_GROUPS = {
+    ".q_proj": "q",
+    ".q_a_proj": "q",
+    ".kv_a_proj_with_mqa": "kv_a",
+}
 _EXPERT_PATTERN = re.compile(r"^(?P<prefix>.+\.experts)\.(?P<idx>\d+)\.(?P<name>.+)$")
 
 
@@ -64,12 +72,23 @@ def _shard_tensor(
         return value
 
 
-def _get_merge_info(key: str, *, is_mla: bool = False):
+def _get_merge_info(
+    key: str,
+    *,
+    is_mla: bool = False,
+    fuse_mla_qkv_a: bool = False,
+):
     """If key belongs to a merge group, return (merged_key, slot, all_slots). Else None.
 
     MLA models have a standalone ``q_proj`` rather than a fused q/k/v projection,
-    so it must not be held back waiting for ``k_proj``/``v_proj``.
+    so it must not be held back waiting for ``k_proj``/``v_proj``. When
+    ``fuse_mla_qkv_a`` is set, ``q_proj``/``q_a_proj`` and ``kv_a_proj_with_mqa``
+    instead merge into the single-GEMM ``qkv_a_proj`` layout.
     """
+    if fuse_mla_qkv_a:
+        for suffix, slot in _MLA_FUSE_GROUPS.items():
+            if key.count(suffix):
+                return key.replace(suffix, ".qkv_a_proj"), slot, ("q", "kv_a")
     for suffix, (fused_suffix, slots) in _MERGE_GROUPS.items():
         if is_mla and suffix == ".q_proj":
             continue
@@ -146,6 +165,10 @@ def load_weight(model_path: str, device: torch.device) -> Iterator[Tuple[str, to
     files = glob.glob(f"{model_folder}/*.safetensors")
     files = [f for f in files if not f.endswith("consolidated.safetensors")] or files
     tp_info = get_tp_info()
+    is_mla = getattr(config, "is_mla", False)
+    fuse_mla_qkv_a = is_mla and (
+        getattr(config, "q_lora_rank", None) is not None or tp_info.size == 1
+    )
     moe_config = get_moe_backend_config()
     ep_size = moe_config.expert_parallel_size
     local_experts = config.num_experts // ep_size if ep_size > 1 else config.num_experts
@@ -190,7 +213,11 @@ def load_weight(model_path: str, device: torch.device) -> Iterator[Tuple[str, to
                 if not (stage_experts_on_cpu and expert_info is not None):
                     tensor = tensor.to(device)
 
-                if (info := _get_merge_info(name, is_mla=getattr(config, "is_mla", False))) is None:
+                if (
+                    info := _get_merge_info(
+                        name, is_mla=is_mla, fuse_mla_qkv_a=fuse_mla_qkv_a
+                    )
+                ) is None:
                     out = (name, tensor)
                 else:
                     merged_key, slot, all_slots = info

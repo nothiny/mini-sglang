@@ -137,18 +137,35 @@ class MLAttention(BaseOP):
         self.sm_scale = self.qk_head_dim**-0.5
 
         if self.q_lora_rank is None:
+            q_a_out = self.num_heads * self.qk_head_dim
+        else:
+            q_a_out = self.q_lora_rank
+        self._q_a_out = q_a_out
+        # Fuse the query path with the replicated latent projection into one GEMM
+        # whenever the layouts agree: ``q_proj`` is column-parallel, so it can only
+        # merge at TP=1; ``q_a_proj`` is replicated and merges at any TP size.
+        self.fused_qkv_a = self.q_lora_rank is not None or tp_size == 1
+        if self.fused_qkv_a:
+            self.qkv_a_proj = LinearReplicated(
+                config.hidden_size,
+                q_a_out + self.kv_lora_rank + self.qk_rope,
+                has_bias=False,
+            )
+        elif self.q_lora_rank is None:
             self.q_proj = LinearColParallelMerged(
                 config.hidden_size, [self.num_heads * self.qk_head_dim], has_bias=False
             )
         else:
             self.q_a_proj = LinearReplicated(config.hidden_size, self.q_lora_rank, has_bias=False)
+        if self.q_lora_rank is not None:
             self.q_a_layernorm = RMSNorm(self.q_lora_rank, eps=config.rms_norm_eps)
             self.q_b_proj = LinearColParallelMerged(
                 self.q_lora_rank, [self.num_heads * self.qk_head_dim], has_bias=False
             )
-        self.kv_a_proj_with_mqa = LinearReplicated(
-            config.hidden_size, self.kv_lora_rank + self.qk_rope, has_bias=False
-        )
+        if not self.fused_qkv_a:
+            self.kv_a_proj_with_mqa = LinearReplicated(
+                config.hidden_size, self.kv_lora_rank + self.qk_rope, has_bias=False
+            )
         self.kv_a_layernorm = RMSNorm(self.kv_lora_rank, eps=config.rms_norm_eps)
         self.kv_b_proj = LinearColParallelMerged(
             self.kv_lora_rank,
@@ -167,6 +184,21 @@ class MLAttention(BaseOP):
             rope_scaling=rope_scaling,
             is_neox=False,
         )
+
+    def load_qkv_a_weight(self, q_weight: torch.Tensor, kv_a_weight: torch.Tensor) -> None:
+        """Copy checkpoint ``q_proj``/``q_a_proj`` and ``kv_a_proj_with_mqa`` weights.
+
+        Handles both the fused single-GEMM layout and the TP>1 split layout;
+        ``q_weight`` must be the full (unsharded) tensor.
+        """
+        if self.fused_qkv_a:
+            self.qkv_a_proj.weight.copy_(torch.cat((q_weight, kv_a_weight), dim=0))
+        elif self.q_lora_rank is None:
+            self.q_proj.weight.copy_(q_weight)
+            self.kv_a_proj_with_mqa.weight.copy_(kv_a_weight)
+        else:
+            self.q_a_proj.weight.copy_(q_weight)
+            self.kv_a_proj_with_mqa.weight.copy_(kv_a_weight)
 
     def _split_kv_b(self) -> tuple[torch.Tensor, torch.Tensor]:
         weight = self.kv_b_proj.weight.view(
@@ -208,14 +240,21 @@ class MLAttention(BaseOP):
             positions = get_global_ctx().batch.positions
         num_tokens = x.shape[0]
 
-        if self.q_lora_rank is None:
+        if self.fused_qkv_a:
+            qkv = self.qkv_a_proj.forward(x)
+            q, kv = qkv[..., : self._q_a_out], qkv[..., self._q_a_out :]
+        elif self.q_lora_rank is None:
             q = self.q_proj.forward(x)
+            kv = self.kv_a_proj_with_mqa.forward(x)
         else:
-            q = self.q_b_proj.forward(self.q_a_layernorm.forward(self.q_a_proj.forward(x)))
+            q = self.q_a_proj.forward(x)
+            kv = self.kv_a_proj_with_mqa.forward(x)
+        if self.q_lora_rank is not None:
+            q = self.q_b_proj.forward(self.q_a_layernorm.forward(q))
+        # Last-dim splits of a strided slice stay view-compatible.
         q = q.view(num_tokens, self.num_heads, self.qk_head_dim)
         q_nope, q_pe = q[..., : self.qk_nope], q[..., self.qk_nope :].contiguous()
 
-        kv = self.kv_a_proj_with_mqa.forward(x)
         c_kv, k_pe = kv[..., : self.kv_lora_rank], kv[..., self.kv_lora_rank :]
         c_kv = self.kv_a_layernorm.forward(c_kv)
         k_pe = k_pe.unsqueeze(1).contiguous()

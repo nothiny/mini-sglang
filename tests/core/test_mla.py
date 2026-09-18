@@ -142,8 +142,7 @@ def test_mlattention_matches_hf_deepseek_attention() -> None:
         torch.set_default_dtype(previous_dtype)
 
     with torch.no_grad():
-        attention.q_proj.weight.copy_(hf_attn.q_proj.weight)
-        attention.kv_a_proj_with_mqa.weight.copy_(hf_attn.kv_a_proj_with_mqa.weight)
+        attention.load_qkv_a_weight(hf_attn.q_proj.weight, hf_attn.kv_a_proj_with_mqa.weight)
         attention.kv_a_layernorm.weight.copy_(hf_attn.kv_a_layernorm.weight)
         attention.kv_b_proj.weight.copy_(hf_attn.kv_b_proj.weight)
         attention.o_proj.weight.copy_(hf_attn.o_proj.weight)
@@ -372,7 +371,8 @@ def test_mlattention_matches_hf_with_real_deepseek_weights() -> None:
     finally:
         torch.set_default_dtype(previous_dtype)
     with torch.no_grad():
-        for name in names:
+        attention.load_qkv_a_weight(tensors["q_proj"], tensors["kv_a_proj_with_mqa"])
+        for name in ("kv_a_layernorm", "kv_b_proj", "o_proj"):
             getattr(attention, name).weight.copy_(tensors[name])
 
     seq = 16

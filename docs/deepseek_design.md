@@ -45,13 +45,20 @@ automatically.
 
 ## Weight loading
 
-`models/weight.py` needed two adjustments:
+`models/weight.py` needed three adjustments:
 
 - MLA has a standalone `self_attn.q_proj`, not a fused q/k/v projection, so it
   must not be held in the q/k/v merge buffer forever: `_get_merge_info` skips the
   `.q_proj` merge when the model is MLA.
 - `self_attn.kv_b_proj` is column-parallel over heads, so `.kv_b_proj` was added
   to `_SPLIT_DIM_0` (a no-op at TP=1, correct for TP>1).
+- The query path and the replicated latent projection merge into one GEMM
+  (`qkv_a_proj = [q | c_KV | k_pe]`) when the layouts agree: `q_proj` is
+  column-parallel so it merges only at TP=1, `q_a_proj` is replicated and merges
+  at any TP size. The strided output slices stay view/RoPE/RMSNorm-compatible
+  (FlashInfer's `rmsnorm` handles row strides), so the merge removes one GEMM
+  launch per layer with no extra copies: 68 -> 40 us per decode-shaped layer on
+  the RTX 5070.
 
 The rest already lines up: `kv_a_proj_with_mqa` / `kv_a_layernorm` are
 replicated, `o_proj` / `down_proj` are row-parallel, routed experts are packed

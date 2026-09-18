@@ -89,10 +89,14 @@ def main() -> None:
             ours.post_attention_layernorm.weight.copy_(
                 checkpoint_tensor(prefix + "post_attention_layernorm.weight")
             )
-            for name in ("q_proj", "kv_a_proj_with_mqa", "kv_a_layernorm", "kv_b_proj", "o_proj"):
+            for name in ("kv_a_layernorm", "kv_b_proj", "o_proj"):
                 getattr(ours.self_attn, name).weight.copy_(
                     checkpoint_tensor(prefix + f"self_attn.{name}.weight")
                 )
+            ours.self_attn.load_qkv_a_weight(
+                checkpoint_tensor(prefix + "self_attn.q_proj.weight"),
+                checkpoint_tensor(prefix + "self_attn.kv_a_proj_with_mqa.weight"),
+            )
             is_moe = layer_id >= config.first_k_dense_replace and (
                 (layer_id - config.first_k_dense_replace) % config.moe_layer_freq == 0
             )
