@@ -96,7 +96,11 @@ and speed up the H2D copies at some accuracy cost.
 
 ## Remaining work
 
-- MLA CUDA graph capture (currently disabled) and TP sharding of the latent.
+- MLA CUDA graph capture: the recipe is implemented and documented
+  (`docs/mla_design.md`, CUDA graph section) but blocked on flashinfer 0.6.17's
+  tvm-ffi launcher not surviving capture; graphs stay force-disabled for MLA.
+  The tvm-ffi stream synchronization fix for the eager path is included.
+- TP sharding of the latent.
 - Bit-exact end-to-end comparison against `transformers` (attention is already
   exact; the fused MoE is validated separately against a torch reference).
 - FP8 KV cache and the DeepSeek-V3 `noaux_tc` router.

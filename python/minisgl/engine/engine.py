@@ -265,7 +265,11 @@ def _adjust_config(config: EngineConfig):
     if config.model_config.is_mla and (config.cuda_graph_bs != [] or config.cuda_graph_max_bs != 0):
         override("cuda_graph_bs", [])
         override("cuda_graph_max_bs", 0)
-        logger.warning_rank0("CUDA graphs are disabled for MLA attention.")
+        logger.warning_rank0(
+            "CUDA graphs are disabled for MLA attention: the flashinfer 0.6.17 "
+            "tvm-ffi MLA kernel launches do not survive graph capture (see "
+            "docs/mla_design.md, CUDA graph section)."
+        )
 
     if config.model_config.is_moe and config.moe_backend == "auto":
         override("moe_backend", "fused")

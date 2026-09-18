@@ -218,13 +218,37 @@ should work unchanged once the pool is registered.
 - **HiCache**: `CacheTransferManager` hard-codes the MHA transpose
   (`[2, layer, page, ...] <-> [page, 2, layer, ...]`). MLA needs a new
   page-major path. Deferred: tracked as `mini-hicache-mla`, ideally after M2.
-- **CUDA graph**: the absorbed decode wrapper supports graph capture; mirror
-  `FICaptureData`/`prepare_for_capture`/`prepare_for_replay`.
+- **CUDA graph**: see the dedicated section below; currently force-disabled
+  after the capture attempt on flashinfer 0.6.17.
 - **TP/EP**: `num_qo_heads` shards by TP as usual. `kv_lora_rank` and the
   `k_pe` head are replicated (or sharded) consistently across ranks; this needs a
   decision in M3.
 - **Chunked prefill / overlap scheduling**: unchanged; MLA only changes the
   attention op.
+
+### CUDA graph status ( investigated, currently disabled )
+
+The capture recipe itself is implemented and understood:
+
+1. persistent device buffers back a graph-mode `BatchMLAPagedAttentionWrapper`
+   (`use_cuda_graph=True`, one per captured batch size);
+2. the capture-time `plan` uses `max_seq_len` for every request so the baked-in
+   launch grid covers every replay (the fa2 kernel reads lengths and work
+   assignment from device arrays, but the grid is fixed at capture);
+3. `prepare_for_replay` re-plans with the real lengths before each replay;
+4. every tensor passed to the kernel (q and out) must be allocated outside
+   capture.
+
+It is disabled because of a flashinfer 0.6.17 / tvm-ffi limitation, verified
+minimally without the engine: the MLA kernel launch does not get recorded into
+the capturing graph (the graph replays without it), and after one attempted
+capture the module's subsequent launches - eager included - silently produce
+zeros. `tvm_ffi.use_torch_stream()` must also wrap every plan/run/replay because
+tvm-ffi keeps its own thread-local stream that does not follow
+`torch.cuda.stream()`; that fix is kept for the eager path, where it removes a
+real ordering race (kernels previously escaped to stream 0 while torch work ran
+on the engine stream). Re-enable after upgrading flashinfer/tvm-ffi and
+validating with a tiny-model graph-vs-eager token-equality test.
 
 ## 8. Weight loading and sharding
 
