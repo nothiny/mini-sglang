@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections import OrderedDict
+import time
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Dict, Tuple
 
 import torch
+
+from .expert_eviction import BaseExpertEvictionPolicy, LRUExpertPolicy
 
 
 def quantize_expert_weight(weight: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -72,6 +74,7 @@ class ExpertResidentCache:
         *,
         capacity: int,
         device: torch.device,
+        eviction_policy: BaseExpertEvictionPolicy | None = None,
     ) -> None:
         if w1_host.device.type != "cpu" or w2_host.device.type != "cpu":
             raise ValueError("offloaded expert weights must reside on CPU")
@@ -116,8 +119,10 @@ class ExpertResidentCache:
                 device=device,
             )
         )
-        self._expert_to_slot: OrderedDict[int, int] = OrderedDict()
+        # expert_id -> resident slot. Eviction order lives in the policy.
+        self._expert_to_slot: Dict[int, int] = {}
         self._free_slots = list(range(capacity))
+        self._eviction_policy = eviction_policy if eviction_policy is not None else LRUExpertPolicy()
         self._mapping = torch.full((self.num_experts,), -1, dtype=torch.int64, device=device)
         self._transfer_stream = torch.cuda.Stream(device=device)
         self._slot_last_use: list[torch.cuda.Event | None] = [None] * capacity
@@ -157,6 +162,7 @@ class ExpertResidentCache:
                 f"holds only {self.capacity}; increase --moe-expert-cache-size"
             )
         requested_set = set(requested)
+        now_ns = time.monotonic_ns()
         missing: list[tuple[int, int]] = []
         hit_expert_ids: list[int] = []
         hit_slots: list[int] = []
@@ -164,14 +170,15 @@ class ExpertResidentCache:
             slot = self._expert_to_slot.get(expert_id)
             if slot is not None:
                 self.hits += 1
-                self._expert_to_slot.move_to_end(expert_id)
+                self._eviction_policy.on_hit(expert_id, now_ns)
                 hit_expert_ids.append(expert_id)
                 hit_slots.append(slot)
                 continue
             self.misses += 1
-            slot = self._claim_slot(requested_set)
+            slot = self._claim_slot(requested_set, now_ns)
             self._expert_to_slot[expert_id] = slot
             self._mapping[expert_id] = slot
+            self._eviction_policy.on_load(expert_id, now_ns)
             missing.append((expert_id, slot))
 
         transfers: list[ExpertTransfer] = []
@@ -242,16 +249,20 @@ class ExpertResidentCache:
         for slot in resident_slots:
             self._slot_last_use[slot] = event
 
-    def _claim_slot(self, requested: set[int]) -> int:
+    def _claim_slot(self, requested: set[int], now_ns: int) -> int:
         if self._free_slots:
             return self._free_slots.pop(0)
-        for evicted_expert, slot in list(self._expert_to_slot.items()):
-            if evicted_expert in requested:
-                continue
-            del self._expert_to_slot[evicted_expert]
-            self._mapping[evicted_expert] = -1
-            return slot
-        raise RuntimeError("No evictable expert cache slot is available")
+        eligible = [
+            expert_id for expert_id in self._expert_to_slot if expert_id not in requested
+        ]
+        if not eligible:
+            raise RuntimeError("No evictable expert cache slot is available")
+        victim = self._eviction_policy.select_victim(eligible, now_ns)
+        slot = self._expert_to_slot[victim]
+        del self._expert_to_slot[victim]
+        self._mapping[victim] = -1
+        self._eviction_policy.on_evict(victim, now_ns)
+        return slot
 
     def _make_staging(self, tensor: torch.Tensor | None) -> torch.Tensor | None:
         if tensor is None or self._direct_pinned_copy:

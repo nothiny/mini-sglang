@@ -9,6 +9,7 @@ from typing import Dict, Iterable, List
 
 import torch
 from minisgl.moe import MoeBackendConfig
+from minisgl.moe.expert_eviction import SUPPORTED_EXPERT_EVICTION_POLICIES
 from minisgl.moe.fused import FusedMoe
 from minisgl.moe.weights import quantize_expert_weight, quantize_expert_weight_fp8
 
@@ -35,6 +36,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--include-fp8", action="store_true")
     parser.add_argument("--include-offload", action="store_true")
     parser.add_argument("--offload-cache-size", type=int, default=16)
+    parser.add_argument(
+        "--offload-eviction-policy",
+        type=str,
+        choices=SUPPORTED_EXPERT_EVICTION_POLICIES,
+        default=MoeBackendConfig.expert_cache_eviction_policy,
+        help="Victim selection used by the GPU expert cache during offload cases.",
+    )
     parser.add_argument(
         "--offload-wave-size",
         type=int,
@@ -86,6 +94,7 @@ def make_backend(
     autotune: bool = False,
     expert_offload: bool = False,
     expert_cache_size: int = 0,
+    expert_cache_eviction_policy: str = MoeBackendConfig.expert_cache_eviction_policy,
     expert_offload_overlap: bool = True,
     expert_offload_wave_size: int = MoeBackendConfig.expert_offload_wave_size,
     expert_quantization: str = "none",
@@ -97,6 +106,7 @@ def make_backend(
             autotune=autotune,
             expert_offload=expert_offload,
             expert_cache_size=expert_cache_size,
+            expert_cache_eviction_policy=expert_cache_eviction_policy,
             expert_offload_overlap=expert_offload_overlap,
             expert_offload_wave_size=expert_offload_wave_size,
             expert_quantization=expert_quantization,  # type: ignore[arg-type]
@@ -266,12 +276,13 @@ def main() -> None:
         w1_host = w1.cpu()
         w2_host = w2.cpu()
         results += run_case(
-            name=f"offload-cache-{args.offload_cache_size}-overlap",
+            name=f"offload-cache-{args.offload_cache_size}-{args.offload_eviction_policy}-overlap",
             backend=make_backend(
                 workspace_cache=True,
                 small_m_threshold=args.small_m_threshold,
                 expert_offload=True,
                 expert_cache_size=args.offload_cache_size,
+                expert_cache_eviction_policy=args.offload_eviction_policy,
                 expert_offload_overlap=True,
                 expert_offload_wave_size=args.offload_wave_size,
             ),

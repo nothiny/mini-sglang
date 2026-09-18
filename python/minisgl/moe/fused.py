@@ -4,6 +4,7 @@ from typing import Dict, Tuple
 import torch
 from minisgl.moe import BaseMoeBackend
 from minisgl.moe.config import MoeBackendConfig
+from minisgl.moe.expert_eviction import create_configured_expert_eviction_policy
 from minisgl.moe.expert_parallel import ExpertParallelDispatcher
 from minisgl.moe.weights import ExpertLoadPlan, ExpertResidentCache, ResidentExpertWeights
 from minisgl.moe.workspace import FusedMoeWorkspace, FusedMoeWorkspaceCache
@@ -582,6 +583,7 @@ class FusedMoe(BaseMoeBackend):
                 w2_scale,
                 capacity=min(self.config.expert_cache_size, w1.shape[0]),
                 device=device,
+                eviction_policy=create_configured_expert_eviction_policy(),
             )
             self._resident_caches[cache_key] = cache
         return cache

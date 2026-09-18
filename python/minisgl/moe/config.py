@@ -24,6 +24,7 @@ class MoeBackendConfig:
     expert_quantization: ExpertQuantization = "none"
     expert_offload: bool = False
     expert_cache_size: int = 0
+    expert_cache_eviction_policy: str = "lru"
     expert_offload_overlap: bool = True
     expert_offload_wave_size: int = 8
 
@@ -50,6 +51,14 @@ class MoeBackendConfig:
             raise ValueError("expert_offload_wave_size must be positive")
         if self.expert_offload and self.expert_cache_size < 1:
             raise ValueError("expert_cache_size must be positive when expert_offload is enabled")
+        from .expert_eviction import SUPPORTED_EXPERT_EVICTION_POLICIES
+
+        if self.expert_cache_eviction_policy not in SUPPORTED_EXPERT_EVICTION_POLICIES:
+            raise ValueError(
+                "expert_cache_eviction_policy must be one of "
+                f"{', '.join(SUPPORTED_EXPERT_EVICTION_POLICIES)}; "
+                f"got '{self.expert_cache_eviction_policy}'"
+            )
 
 
 _MOE_BACKEND_CONFIG = MoeBackendConfig()

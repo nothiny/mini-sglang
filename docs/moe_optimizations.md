@@ -124,6 +124,27 @@ GPU dependent: too-small micro-waves add launch/padding overhead, while too-larg
 copy time. The default is `8` because smaller groups usually regressed cold top-8 routing on the
 tested RTX 5070; benchmark the wave size on the target token and cache-hit regime.
 
+### Expert cache eviction policies
+
+The per-layer GPU expert cache is an LRU by default. Route streams are not recency-friendly,
+though: a decode stream revisits a drifting set of experts, and when the recent-route union
+exceeds the cache capacity, strict LRU keeps evicting experts that are about to be rerouted.
+`--moe-expert-cache-eviction-policy` selects the victim rule:
+
+| Name | Selection rule |
+| --- | --- |
+| `lru` | Least recently routed expert (the original behavior). |
+| `lfu` | Lowest access count, recency tie-break. Counts survive eviction. |
+| `frequency-decay` | Lowest exponentially decayed frequency (60 s half-life). |
+| `lru-k` | Oldest K-th access; experts with fewer than K accesses go first. |
+
+Replacement metadata persists across evictions by design, so a hot expert that briefly loses its
+slot regains priority on reload. On DeepSeek-V2-Lite decode (BF16 offload, 8-expert cache, RTX
+5070), `lfu` raised the same-prefix hit rate from ~0.50 to ~0.55, cut H2D bytes by ~10%, and
+reduced median request time by 15-23% versus `lru`; gains concentrate in the decode phase, where
+routes are stable, while prefill misses remain capacity-bound when a prompt routes to more unique
+experts than the cache holds.
+
 The engine reserves persistent GPU-cache bytes before sizing the KV cache. Dynamic residency is not
 CUDA-Graph compatible. Offload is primarily a capacity optimization: cache misses cross PCIe and
 can substantially increase latency, so measure cache size against the workload's active-expert set.

@@ -7,6 +7,7 @@ from typing import List, Tuple
 
 import torch
 from minisgl.distributed import DistributedInfo
+from minisgl.moe.expert_eviction import SUPPORTED_EXPERT_EVICTION_POLICIES
 from minisgl.scheduler import SchedulerConfig
 from minisgl.utils import init_logger
 
@@ -363,6 +364,18 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=int,
         default=ServerArgs.moe_expert_cache_size,
         help="Number of experts retained per layer when CPU expert offload is enabled.",
+    )
+
+    parser.add_argument(
+        "--moe-expert-cache-eviction-policy",
+        type=str,
+        choices=SUPPORTED_EXPERT_EVICTION_POLICIES,
+        default=ServerArgs.moe_expert_cache_eviction_policy,
+        help=(
+            "Victim selection for the per-layer GPU expert cache. 'lru' preserves the "
+            "original behavior; 'lfu', 'frequency-decay' and 'lru-k' keep repeatedly "
+            "routed experts resident across cyclic route drift."
+        ),
     )
 
     parser.add_argument(

@@ -19,6 +19,7 @@ from experiment_utils import (
 )
 from minisgl.core import SamplingParams
 from minisgl.llm import LLM
+from minisgl.moe.expert_eviction import SUPPORTED_EXPERT_EVICTION_POLICIES
 
 
 class TimedLLM(LLM):
@@ -39,6 +40,13 @@ def parse_args():
     parser.add_argument("--attention-backend", default="fi")
     parser.add_argument("--expert-offload", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--expert-cache-size", type=int, default=8)
+    parser.add_argument(
+        "--expert-cache-eviction-policy",
+        type=str,
+        choices=SUPPORTED_EXPERT_EVICTION_POLICIES,
+        default="lru",
+        help="Victim selection for the per-layer GPU expert cache.",
+    )
     parser.add_argument("--expert-quantization", choices=("none", "fp8", "int8"), default="none")
     parser.add_argument("--max-seq-len", type=int, default=256)
     parser.add_argument("--prompt-tokens", type=int, default=32)
@@ -68,6 +76,7 @@ def main():
         "memory_ratio": args.memory_ratio,
         "moe_expert_offload": args.expert_offload,
         "moe_expert_cache_size": args.expert_cache_size,
+        "moe_expert_cache_eviction_policy": args.expert_cache_eviction_policy,
         "moe_expert_quantization": args.expert_quantization,
     }
     started = time.perf_counter()

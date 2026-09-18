@@ -32,6 +32,7 @@ class EngineConfig:
     moe_expert_quantization: str = "none"
     moe_expert_offload: bool = False
     moe_expert_cache_size: int = 0
+    moe_expert_cache_eviction_policy: str = "lru"
     moe_expert_offload_overlap: bool = True
     moe_expert_offload_wave_size: int = 8
     cuda_graph_bs: List[int] | None = None
@@ -82,6 +83,7 @@ class EngineConfig:
             expert_quantization=self.moe_expert_quantization,  # type: ignore[arg-type]
             expert_offload=self.moe_expert_offload,
             expert_cache_size=self.moe_expert_cache_size,
+            expert_cache_eviction_policy=self.moe_expert_cache_eviction_policy,
             expert_offload_overlap=self.moe_expert_offload_overlap,
             expert_offload_wave_size=self.moe_expert_offload_wave_size,
         )
