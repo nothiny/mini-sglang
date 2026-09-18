@@ -420,6 +420,21 @@ class FusedMoe(BaseMoeBackend):
         self._kernel_choices: Dict[Tuple[object, ...], bool] = {}
         self._grouped_config_choices: Dict[Tuple[object, ...], Dict[str, int]] = {}
 
+    def expert_cache_stats(self) -> Dict[str, int]:
+        """Return cumulative expert-residency counters for observability.
+
+        A cache is created lazily for every offloaded MoE layer. Keeping this API
+        on the backend avoids benchmarks depending directly on cache internals.
+        """
+
+        caches = tuple(self._resident_caches.values())
+        return {
+            "layers": len(caches),
+            "hits": sum(cache.hits for cache in caches),
+            "misses": sum(cache.misses for cache in caches),
+            "host_to_device_bytes": sum(cache.bytes_transferred for cache in caches),
+        }
+
     def _select_kernel(
         self,
         hidden_states: torch.Tensor,
