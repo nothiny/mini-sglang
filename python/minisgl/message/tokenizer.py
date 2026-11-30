@@ -39,5 +39,13 @@ class TokenizeMsg(BaseTokenizerMsg):
 
 
 @dataclass
+class TokenizeQueryMsg(BaseTokenizerMsg):
+    """Tokenize-only request: replies to the frontend with the token ids."""
+
+    uid: int
+    text: str | List[Dict[str, str]]
+
+
+@dataclass
 class AbortMsg(BaseTokenizerMsg):
     uid: int

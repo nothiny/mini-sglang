@@ -8,15 +8,17 @@ A **lightweight yet high-performance** inference framework for Large Language Mo
 
 ---
 
-Mini-SGLang is a compact implementation of [SGLang](https://github.com/sgl-project/sglang), designed to demystify the complexities of modern LLM serving systems. With a compact codebase of **~5,000 lines of Python**, it serves as both a capable inference engine and a transparent reference for researchers and developers.
+Mini-SGLang is a compact implementation of [SGLang](https://github.com/sgl-project/sglang), designed to demystify the complexities of modern LLM serving systems. With a compact codebase of **~16,000 lines of Python**, it serves as both a capable inference engine and a transparent reference for researchers and developers.
 
 ## ✨ Key Features
 
 - **High Performance**: Achieves state-of-the-art throughput and latency with advanced optimizations.
 - **Lightweight & Readable**: A clean, modular, and fully type-annotated codebase that is easy to understand and modify.
 - **Advanced Optimizations**:
-  - **Radix Cache**: Reuses KV cache for shared prefixes across requests.
+  - **Radix Cache**: Reuses KV cache for shared prefixes across requests, with pluggable eviction policies (LRU, LFU, LRU-K, frequency-decay, cost-aware, adaptive).
   - **Hierarchical KV Cache**: Adaptively restores reusable prefixes from pinned RAM or local storage with fused Triton transfers.
+  - **MLA Attention**: Serves DeepSeek-style models with a paged MLA backend and a fused query/latent projection.
+  - **MoE Optimizations**: Fused Triton MoE kernels with INT8/FP8 experts, expert parallelism, and a GPU expert cache with pluggable eviction.
   - **Chunked Prefill**: Reduces peak memory usage for long-context serving.
   - **Overlap Scheduling**: Hides CPU scheduling overhead with GPU computation.
   - **Tensor Parallelism**: Scales inference across multiple GPUs.

@@ -27,3 +27,5 @@ class UserReply(BaseFrontendMsg):
     uid: int
     incremental_output: str
     finished: bool
+    # Only set for tokenize-only replies (TokenizeQueryMsg)
+    token_ids: List[int] | None = None

@@ -17,12 +17,30 @@ class SamplingParams:
     temperature: float = 0.0
     top_k: int = -1
     top_p: float = 1.0
+    min_p: float = 0.0
+    frequency_penalty: float = 0.0
+    presence_penalty: float = 0.0
+    repetition_penalty: float = 1.0
     ignore_eos: bool = False
     max_tokens: int = 1024
 
     @property
+    def needs_penalties(self) -> bool:
+        """Whether logits penalties (frequency/presence/repetition) must be applied."""
+        return (
+            self.frequency_penalty != 0.0
+            or self.presence_penalty != 0.0
+            or self.repetition_penalty != 1.0
+        )
+
+    @property
     def is_greedy(self) -> bool:
-        return (self.temperature <= 0.0 or self.top_k == 1) and self.top_p == 1.0
+        return (
+            (self.temperature <= 0.0 or self.top_k == 1)
+            and self.top_p == 1.0
+            and self.min_p <= 0.0
+            and not self.needs_penalties
+        )
 
 
 @dataclass(eq=False)
@@ -39,6 +57,7 @@ class Req:
         assert self.input_ids.is_cpu
         self.device_len = len(self.input_ids)
         self.max_device_len = len(self.input_ids) + self.output_len
+        self.prompt_len = len(self.input_ids)
         assert 0 <= self.cached_len < self.device_len <= self.max_device_len
 
     @property
@@ -55,6 +74,11 @@ class Req:
 
     def append_host(self, next_token: torch.Tensor) -> None:
         self.input_ids = torch.cat([self.input_ids, next_token])
+
+    @property
+    def output_ids(self) -> torch.Tensor:
+        """Tokens generated so far (excludes the prompt)."""
+        return self.input_ids[self.prompt_len :]
 
     @property
     def can_decode(self) -> bool:

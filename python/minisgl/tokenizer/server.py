@@ -15,6 +15,7 @@ from minisgl.message import (
     BatchTokenizerMsg,
     DetokenizeMsg,
     TokenizeMsg,
+    TokenizeQueryMsg,
     UserMsg,
     UserReply,
 )
@@ -66,8 +67,11 @@ def tokenize_worker(
 
             detokenize_msg = [m for m in pending_msg if isinstance(m, DetokenizeMsg)]
             tokenize_msg = [m for m in pending_msg if isinstance(m, TokenizeMsg)]
+            tokenize_query_msg = [m for m in pending_msg if isinstance(m, TokenizeQueryMsg)]
             abort_msg = [m for m in pending_msg if isinstance(m, AbortMsg)]
-            assert len(detokenize_msg) + len(tokenize_msg) + len(abort_msg) == len(pending_msg)
+            assert len(detokenize_msg) + len(tokenize_msg) + len(tokenize_query_msg) + len(
+                abort_msg
+            ) == len(pending_msg)
             if len(detokenize_msg) > 0:
                 replies = detokenize_manager.detokenize(detokenize_msg)
                 batch_output = BatchFrontendMsg(
@@ -78,6 +82,23 @@ def tokenize_worker(
                             finished=msg.finished,
                         )
                         for msg, reply in zip(detokenize_msg, replies, strict=True)
+                    ]
+                )
+                if len(batch_output.data) == 1:
+                    batch_output = batch_output.data[0]
+                send_frontend.put(batch_output)
+
+            if len(tokenize_query_msg) > 0:
+                tensors = tokenize_manager.tokenize(tokenize_query_msg)
+                batch_output = BatchFrontendMsg(
+                    data=[
+                        UserReply(
+                            uid=msg.uid,
+                            incremental_output="",
+                            finished=True,
+                            token_ids=t.tolist(),
+                        )
+                        for msg, t in zip(tokenize_query_msg, tensors, strict=True)
                     ]
                 )
                 if len(batch_output.data) == 1:

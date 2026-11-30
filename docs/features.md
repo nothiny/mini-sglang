@@ -2,7 +2,7 @@
 
 ## Online Serving
 
-Mini-SGLang supports online serving with an OpenAI-compatible API server. It provides the standard `/v1/chat/completions` endpoint, allowing seamless integration with existing tools and clients. For detailed command-line arguments and configuration options, run `python -m minisgl --help`.
+Mini-SGLang supports online serving with an OpenAI-compatible API server. It provides the standard `/v1/chat/completions` and `/v1/completions` endpoints (both streaming and non-streaming), plus utility routes: `/tokenizer`, `/get_server_info`, `/health`, `/v1/models`, and `/generate`. Sampling supports `temperature`, `top_k`, `top_p`, `min_p`, `frequency_penalty`, `presence_penalty`, and `repetition_penalty`. For detailed command-line arguments and configuration options, run `python -m minisgl --help`.
 
 ## Interactive Shell Mode
 
@@ -30,6 +30,8 @@ Our framework currently supports the following model architectures:
 - [`Llama-3`](https://huggingface.co/collections/meta-llama/llama-31) series
 - [`Qwen-3`](https://huggingface.co/collections/Qwen/qwen3) series (including MoE)
 - [`Qwen-2.5`](https://huggingface.co/collections/Qwen/qwen25) series
+- [`Mistral`](https://huggingface.co/mistralai) dense models
+- [`DeepSeek-V2`](https://huggingface.co/deepseek-ai) (MLA + MoE, e.g. DeepSeek-V2-Lite)
 
 ## Chunked Prefill
 

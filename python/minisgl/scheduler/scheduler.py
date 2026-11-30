@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, List, NamedTuple, NoReturn, Set, Tuple, TypeAlias, cast
+from typing import TYPE_CHECKING, Dict, List, NamedTuple, NoReturn, Set, Tuple, TypeAlias, cast
 
 import torch
 from minisgl.core import Batch, Req
@@ -123,7 +123,10 @@ class Scheduler(SchedulerIOMixin):
         allow_async_restore = self.hicache_prefetch and (
             last_data is not None or self.decode_manager.runnable
         )
-        forward_input = self._schedule_next_batch(allow_async_restore=allow_async_restore)
+        pending_tokens = self._pending_penalty_tokens(last_data)
+        forward_input = self._schedule_next_batch(
+            allow_async_restore=allow_async_restore, pending_tokens=pending_tokens
+        )
         if (last_data is not None and last_data[0].batch.is_decode) or (
             forward_input is not None and forward_input.batch.is_decode
         ):
@@ -239,7 +242,29 @@ class Scheduler(SchedulerIOMixin):
         self.table_manager.free(req.table_idx)
         self.cache_manager.cache_req(req, finished=True)
 
-    def _prepare_batch(self, batch: Batch) -> ForwardInput:
+    def _pending_penalty_tokens(self, last_data: ForwardData | None) -> Dict[int, int] | None:
+        """Tokens sampled by the in-flight batch, not yet appended to requests.
+
+        With overlap scheduling, the next batch is prepared before the previous
+        batch's tokens are appended. To keep penalty counts exact, we collect
+        those pending tokens and hand them to the sampler. This is a no-op (and
+        adds no synchronization) unless some request uses logits penalties.
+        """
+        if last_data is None:
+            return None
+        batch, output = last_data[0].batch, last_data[1]
+        reqs = [r for r in batch.reqs if not isinstance(r, ChunkedReq)]
+        if not any(r.sampling_params.needs_penalties for r in reqs):
+            return None
+        output.copy_done_event.synchronize()
+        tokens = output.next_tokens_cpu
+        return {
+            req.uid: int(tokens[i].item())
+            for i, req in enumerate(batch.reqs)
+            if not isinstance(req, ChunkedReq)
+        }
+
+    def _prepare_batch(self, batch: Batch, pending_tokens: Dict[int, int] | None) -> ForwardInput:
         self.engine.graph_runner.pad_batch(batch)
         self.cache_manager.allocate_paged(batch.reqs)
         batch.positions = _make_positions(batch, self.device)
@@ -249,12 +274,14 @@ class Scheduler(SchedulerIOMixin):
         self.engine.attn_backend.prepare_metadata(batch)
         return ForwardInput(
             batch=batch,
-            sample_args=self.engine.sampler.prepare(batch),
+            sample_args=self.engine.sampler.prepare(batch, pending_tokens),
             input_tuple=input_mapping,
             write_tuple=write_mapping,
         )
 
-    def _schedule_next_batch(self, *, allow_async_restore: bool) -> ForwardInput | None:
+    def _schedule_next_batch(
+        self, *, allow_async_restore: bool, pending_tokens: Dict[int, int] | None = None
+    ) -> ForwardInput | None:
         # TODO: support other policies: e.g. DECODE first
         batch = (
             self.prefill_manager.schedule_next_batch(
@@ -262,7 +289,7 @@ class Scheduler(SchedulerIOMixin):
             )
             or self.decode_manager.schedule_next_batch()
         )
-        return self._prepare_batch(batch) if batch else None
+        return self._prepare_batch(batch, pending_tokens) if batch else None
 
     def _forward(self, forward_input: ForwardInput) -> ForwardOutput:
         batch, sample_args, input_mapping, output_mapping = forward_input
