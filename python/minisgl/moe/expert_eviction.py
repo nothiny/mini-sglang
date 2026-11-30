@@ -204,9 +204,7 @@ def create_configured_expert_eviction_policy() -> BaseExpertEvictionPolicy:
     # import time, which would otherwise create a cycle through this module.
     from .config import get_moe_backend_config
 
-    return create_expert_eviction_policy(
-        get_moe_backend_config().expert_cache_eviction_policy
-    )
+    return create_expert_eviction_policy(get_moe_backend_config().expert_cache_eviction_policy)
 
 
 __all__ = [

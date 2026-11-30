@@ -116,9 +116,7 @@ def test_unknown_policy_name_is_rejected() -> None:
 
 
 def test_registry_names_are_unique() -> None:
-    assert len(set(SUPPORTED_EXPERT_EVICTION_POLICIES)) == len(
-        SUPPORTED_EXPERT_EVICTION_POLICIES
-    )
+    assert len(set(SUPPORTED_EXPERT_EVICTION_POLICIES)) == len(SUPPORTED_EXPERT_EVICTION_POLICIES)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")

@@ -214,9 +214,7 @@ def load_weight(model_path: str, device: torch.device) -> Iterator[Tuple[str, to
                     tensor = tensor.to(device)
 
                 if (
-                    info := _get_merge_info(
-                        name, is_mla=is_mla, fuse_mla_qkv_a=fuse_mla_qkv_a
-                    )
+                    info := _get_merge_info(name, is_mla=is_mla, fuse_mla_qkv_a=fuse_mla_qkv_a)
                 ) is None:
                     out = (name, tensor)
                 else:

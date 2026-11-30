@@ -127,8 +127,7 @@ def collect_environment(model: str | None = None) -> dict[str, Any]:
         "filesystem": {
             "path": os.getcwd(),
             "stat": _command(["findmnt", "-T", os.getcwd(), "-n", "-o", "SOURCE,FSTYPE"]),
-            "available_bytes": os.statvfs(os.getcwd()).f_bavail
-            * os.statvfs(os.getcwd()).f_frsize,
+            "available_bytes": os.statvfs(os.getcwd()).f_bavail * os.statvfs(os.getcwd()).f_frsize,
         },
         "gpu": gpu,
         "versions": {

@@ -116,19 +116,19 @@ class MLAttentionBackend(BaseAttnBackend):
         metadata.initialized = True
         with _torch_stream_ctx():
             metadata.wrapper.plan(
-            metadata.qo_indptr,
-            metadata.kv_indptr,
-            metadata.kv_indices,
-            metadata.kv_len_arr,
-            metadata.num_qo_heads,
-            metadata.head_dim_ckv,
-            metadata.head_dim_kpe,
-            1,
-            True,
-            metadata.sm_scale,
-            metadata.dtype,
-            metadata.dtype,
-        )
+                metadata.qo_indptr,
+                metadata.kv_indptr,
+                metadata.kv_indices,
+                metadata.kv_len_arr,
+                metadata.num_qo_heads,
+                metadata.head_dim_ckv,
+                metadata.head_dim_kpe,
+                1,
+                True,
+                metadata.sm_scale,
+                metadata.dtype,
+                metadata.dtype,
+            )
         self.last_event.record()
 
     def forward_mla(
@@ -208,9 +208,7 @@ class MLAttentionBackend(BaseAttnBackend):
         from flashinfer.mla import BatchMLAPagedAttentionWrapper
 
         bs = batch.size
-        assert (
-            bs in self.capture_bs and bs not in self.graph_wrappers and self.capture is not None
-        )
+        assert bs in self.capture_bs and bs not in self.graph_wrappers and self.capture is not None
         capture = self.capture
         wrapper = BatchMLAPagedAttentionWrapper(
             self.wrapper._float_workspace_buffer,
@@ -226,9 +224,27 @@ class MLAttentionBackend(BaseAttnBackend):
         # launch args and the eager plan writes interleaved).
         self.graph_wrappers[bs] = wrapper
         self._graph_io[bs] = (
-            torch.empty(bs, self.num_qo_heads, self.head_dim_ckv, dtype=self.kvcache.dtype, device=self.device),
-            torch.empty(bs, self.num_qo_heads, self.head_dim_kpe, dtype=self.kvcache.dtype, device=self.device),
-            torch.empty(bs, self.num_qo_heads, self.head_dim_ckv, dtype=self.kvcache.dtype, device=self.device),
+            torch.empty(
+                bs,
+                self.num_qo_heads,
+                self.head_dim_ckv,
+                dtype=self.kvcache.dtype,
+                device=self.device,
+            ),
+            torch.empty(
+                bs,
+                self.num_qo_heads,
+                self.head_dim_kpe,
+                dtype=self.kvcache.dtype,
+                device=self.device,
+            ),
+            torch.empty(
+                bs,
+                self.num_qo_heads,
+                self.head_dim_ckv,
+                dtype=self.kvcache.dtype,
+                device=self.device,
+            ),
         )
 
         # Plan for the worst case the graph must serve. The fa2 MLA kernel reads

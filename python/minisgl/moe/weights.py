@@ -122,7 +122,9 @@ class ExpertResidentCache:
         # expert_id -> resident slot. Eviction order lives in the policy.
         self._expert_to_slot: Dict[int, int] = {}
         self._free_slots = list(range(capacity))
-        self._eviction_policy = eviction_policy if eviction_policy is not None else LRUExpertPolicy()
+        self._eviction_policy = (
+            eviction_policy if eviction_policy is not None else LRUExpertPolicy()
+        )
         self._mapping = torch.full((self.num_experts,), -1, dtype=torch.int64, device=device)
         self._transfer_stream = torch.cuda.Stream(device=device)
         self._slot_last_use: list[torch.cuda.Event | None] = [None] * capacity
@@ -252,9 +254,7 @@ class ExpertResidentCache:
     def _claim_slot(self, requested: set[int], now_ns: int) -> int:
         if self._free_slots:
             return self._free_slots.pop(0)
-        eligible = [
-            expert_id for expert_id in self._expert_to_slot if expert_id not in requested
-        ]
+        eligible = [expert_id for expert_id in self._expert_to_slot if expert_id not in requested]
         if not eligible:
             raise RuntimeError("No evictable expert cache slot is available")
         victim = self._eviction_policy.select_victim(eligible, now_ns)
